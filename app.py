@@ -178,7 +178,88 @@ async def h_logs(r):
 
 
 # ---------------- WebSocket 隧道 ----------------
+async def _ws_tunnel(request, force_via):
+    """force_via: None=直连目标；('127.0.0.1',1080)=先链到 usque 再出"""
+    if not authed(request):
+        return web.Response(status=401, text='unauthorized')
+    ws = web.WebSocketResponse(max_msg_size=0)
+    await ws.prepare(request)
+    writer = None
+    try:
+        first = await asyncio.wait_for(ws.receive(), timeout=20)
+        if first.type != aiohttp.WSMsgType.TEXT:
+            await ws.close(); return ws
+        target = json.loads(first.data)
+        host, port = target.get('host'), int(target.get('port', 443))
+        if not host:
+            await ws.send_str('ERR: missing host'); await ws.close(); return ws
+
+        try:
+            if force_via:
+                # 先连本地 SOCKS（usque），再让它在隧道里解析/连接目标
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(force_via[0], force_via[1]), timeout=20)
+                # SOCKS5 握手（无认证）
+                writer.write(b'\x05\x01\x00'); await writer.drain()
+                if (await asyncio.wait_for(reader.readexactly(2), 10))[1] != 0:
+                    raise RuntimeError('socks auth failed')
+                hb = host.encode()
+                writer.write(b'\x05\x01\x00\x03' + bytes([len(hb)]) + hb
+                             + struct.pack('!H', port))
+                await writer.drain()
+                rep = await asyncio.wait_for(reader.readexactly(4), 15)
+                if rep[1] != 0:
+                    raise RuntimeError('socks connect code=%d' % rep[1])
+                atyp = rep[3]
+                if atyp == 1:   await reader.readexactly(4)
+                elif atyp == 3: await reader.readexactly((await reader.readexactly(1))[0])
+                elif atyp == 4: await reader.readexactly(16)
+                await reader.readexactly(2)
+            else:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(host, port), timeout=20)
+        except Exception as e:
+            await ws.send_str('ERR: connect %s' % e); await ws.close(); return ws
+
+        await ws.send_str('OK')
+
+        async def ws_to_tcp():
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.BINARY:
+                    writer.write(msg.data); await writer.drain()
+
+        async def tcp_to_ws():
+            try:
+                while True:
+                    data = await reader.read(65536)
+                    if not data: break
+                    await ws.send_bytes(data)
+            except Exception:
+                pass
+
+        await asyncio.gather(ws_to_tcp(), tcp_to_ws(), return_exceptions=True)
+    except Exception as e:
+        try: await ws.send_str('ERR: %s' % e)
+        except Exception: pass
+    finally:
+        if writer:
+            try: writer.close()
+            except Exception: pass
+        try: await ws.close()
+        except Exception: pass
+    return ws
+
+
 async def h_ws(request):
+    return await _ws_tunnel(request, None)
+
+
+async def h_ws_warp(request):
+    """强制经容器内 usque（127.0.0.1:1080）出，支持 IPv6"""
+    return await _ws_tunnel(request, ('127.0.0.1', 1080))
+
+
+async def h_ws_old(request):
     if not authed(request):
         return web.Response(status=401, text='unauthorized')
 
@@ -239,6 +320,7 @@ def make_app():
     app.router.add_get('/et/status', h_et_status)
     app.router.add_post('/usque/up', h_usque_up)
     app.router.add_get('/ws', h_ws)
+    app.router.add_get('/ws-warp', h_ws_warp)
     return app
 
 
