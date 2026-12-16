@@ -34,7 +34,9 @@ RUN for i in 1 2 3; do \
     && cp /tmp/usq/usque /opt/bin/ \
     && rm -rf /tmp/usque.zip /tmp/usq
 
-RUN chmod +x /opt/bin/* && ls -lh /opt/bin/
+RUN chmod +x /opt/bin/*
+
+RUN pip install --no-cache-dir aiohttp
 
 WORKDIR /app
 COPY app.py /app/app.py

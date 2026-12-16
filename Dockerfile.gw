@@ -1,0 +1,31 @@
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      curl ca-certificates iproute2 iputils-ping dnsutils procps net-tools \
+      tar gzip unzip xz-utils iptables \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /opt/bin /app/state
+
+# tailscale（官方源，构建时可下）
+RUN for i in 1 2 3; do \
+      curl -sSL --retry 3 --retry-delay 3 -o /tmp/ts.tgz \
+        https://pkgs.tailscale.com/stable/tailscale_1.106.6_amd64.tgz && break || sleep 5; \
+    done \
+    && tar -xzf /tmp/ts.tgz -C /tmp \
+    && cp /tmp/tailscale_1.106.6_amd64/tailscale /tmp/tailscale_1.106.6_amd64/tailscaled /opt/bin/ \
+    && rm -rf /tmp/ts.tgz /tmp/tailscale_1.106.6_amd64
+
+# easytier + usque（本地 vendor，GitHub release 从国内拉不动）
+COPY vendor/easytier-core vendor/easytier-cli vendor/usque /opt/bin/
+
+RUN chmod +x /opt/bin/*
+
+RUN pip install --no-cache-dir aiohttp
+
+WORKDIR /app
+COPY app.py /app/app.py
+
+ENV PORT=8080
+EXPOSE 8080
+CMD ["python3", "/app/app.py"]
