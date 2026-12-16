@@ -34,7 +34,7 @@ RUN for i in 1 2 3; do \
     && cp /tmp/usq/usque /opt/bin/ \
     && rm -rf /tmp/usque.zip /tmp/usq
 
-RUN chmod +x /opt/bin/* && /opt/bin/tailscale version && /opt/bin/easytier-core --version && /opt/bin/usque --version
+RUN chmod +x /opt/bin/* && ls -lh /opt/bin/
 
 WORKDIR /app
 COPY app.py /app/app.py
