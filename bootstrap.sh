@@ -46,12 +46,19 @@ fi
 sleep 3
 
 TS="$BIN/tailscale --socket=$STATE/ts.sock"
-if [ -n "${TS_AUTHKEY:-}" ]; then
-  $TS up --authkey="$TS_AUTHKEY" --hostname=blitz-de --accept-routes --timeout=25s > "$STATE/ts-up.log" 2>&1 \
-    && log "tailscale 用 authkey 入网成功" || log "tailscale authkey 失败，见 ts-up.log"
+# 优先用已保存的 state（身份稳定，不产生新设备）；
+# state 不存在时才用 authkey 注册新身份。
+if [ -f "$STATE/ts.state" ] && [ -s "$STATE/ts.state" ]; then
+  $TS up --hostname=blitz-de --accept-routes --timeout=20s > "$STATE/ts-up.log" 2>&1 \
+    && log "tailscale 用已存 state 恢复身份" || log "tailscale state 恢复失败，回退 authkey"
 else
-  $TS up --hostname=blitz-de --accept-routes --timeout=15s > "$STATE/ts-up.log" 2>&1 \
-    && log "tailscale 入网成功" || log "tailscale 需要授权：$(grep -o 'https://login.tailscale.com/a/[a-z0-9]*' "$STATE/ts-up.log" | head -1)"
+  if [ -n "${TS_AUTHKEY:-}" ]; then
+    $TS up --authkey="$TS_AUTHKEY" --hostname=blitz-de --accept-routes --timeout=25s > "$STATE/ts-up.log" 2>&1 \
+      && log "tailscale 用 authkey 入网成功" || log "tailscale authkey 失败，见 ts-up.log"
+  else
+    $TS up --hostname=blitz-de --accept-routes --timeout=15s > "$STATE/ts-up.log" 2>&1 \
+      && log "tailscale 入网成功" || log "tailscale 需要授权：$(grep -o 'https://login.tailscale.com/a/[a-z0-9]*' "$STATE/ts-up.log" | head -1)"
+  fi
 fi
 
 # 暴露 SSH 到 tailnet
