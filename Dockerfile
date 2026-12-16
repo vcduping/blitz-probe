@@ -2,10 +2,12 @@ FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl ca-certificates iproute2 iputils-ping dnsutils procps net-tools \
-      tar gzip unzip xz-utils iptables \
+      tar gzip unzip xz-utils iptables openssh-server openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /opt/bin /app/state
+RUN pip install --no-cache-dir aiohttp
+
+RUN mkdir -p /opt/bin /app/state /run/sshd
 
 # tailscale
 RUN for i in 1 2 3; do \
@@ -36,11 +38,11 @@ RUN for i in 1 2 3; do \
 
 RUN chmod +x /opt/bin/*
 
-RUN pip install --no-cache-dir aiohttp
-
 WORKDIR /app
 COPY app.py /app/app.py
+COPY bootstrap.sh /app/bootstrap.sh
+RUN chmod +x /app/bootstrap.sh
 
 ENV PORT=8080
 EXPOSE 8080
-CMD ["python3", "/app/app.py"]
+CMD ["/app/bootstrap.sh", "python3", "/app/app.py"]
