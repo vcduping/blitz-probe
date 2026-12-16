@@ -2,7 +2,7 @@
 """
 blitz.cloud 网关（aiohttp，单端口同时提供 HTTP API 与 WebSocket 隧道）
 """
-import asyncio, base64, json, os, platform, shutil, socket, subprocess, sys, time
+import asyncio, base64, json, os, platform, shutil, socket, struct, subprocess, sys, time
 from urllib.parse import urlsplit, parse_qs
 
 try:
